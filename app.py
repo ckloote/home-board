@@ -3,7 +3,12 @@
 Two apps share one data directory:
 
   display_app  - read-only, no auth, plain HTTP on the LAN (tablets read it)
-  api_app      - authenticated write API over TLS (Muse via Home Link, local tools)
+  api_app      - authenticated write API, run twice:
+                   over TLS on 8443 for the tools on the Pi itself, and
+                   over plain HTTP on 8091 for Muse, accepting only the muse
+                   token (BOARD_API_WRITERS=muse). Muse reaches the LAN only
+                   through its sandbox's TLS-intercepting proxy, which can't
+                   complete a connection to a self-signed service.
 
 Each writer has its own bearer token and an allowlist of boards. A writer can
 read every card on its boards but can only create, change or delete its own,
@@ -13,6 +18,7 @@ Run:
   uvicorn app:display_app --host 0.0.0.0 --port 8090
   uvicorn app:api_app --host 0.0.0.0 --port 8443 \
       --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem
+  BOARD_API_WRITERS=muse uvicorn app:api_app --host 0.0.0.0 --port 8091
 """
 
 from __future__ import annotations
@@ -21,10 +27,12 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import tempfile
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -64,9 +72,33 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         unknown = set(w.boards) - set(cfg.boards)
         if unknown:
             raise ValueError(f"writer {name!r} lists unknown boards: {sorted(unknown)}")
-        if len(w.token_sha256) != 64:
-            raise ValueError(f"writer {name!r}: token_sha256 must be a hex SHA-256")
+        value = w.token_sha256.strip()
+        if value.endswith(" -"):
+            raise ValueError(
+                f"writer {name!r}: token_sha256 ends in ' -', which is sha256sum's"
+                " stdin marker. Keep only the 64 hex characters (pipe through"
+                " `cut -d' ' -f1`)."
+            )
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError(
+                f"writer {name!r}: token_sha256 must be exactly 64 hex characters"
+                f" (got {len(value)} characters). Put the hash here, not the token."
+            )
+    unknown = listener_writers() - set(cfg.writers)
+    if unknown:
+        raise ValueError(f"BOARD_API_WRITERS names writers not in the config: {sorted(unknown)}")
     return cfg
+
+
+def listener_writers() -> set[str]:
+    """Writers this API process accepts; empty means all.
+
+    The plain-HTTP listener for Muse runs with BOARD_API_WRITERS=muse, so a
+    sleeper or clv token is refused there even if someone sends one by mistake.
+    Those tokens only ever travel over the TLS listener.
+    """
+    raw = os.environ.get("BOARD_API_WRITERS", "")
+    return {w.strip() for w in raw.split(",") if w.strip()}
 
 
 _config: Optional[Config] = None
@@ -166,10 +198,13 @@ def current_writer(authorization: str = Header(default="")) -> str:
     digest = hashlib.sha256(token.encode()).hexdigest()
     match = None
     for name, w in config().writers.items():
-        if hmac.compare_digest(digest, w.token_sha256.lower()):
+        if hmac.compare_digest(digest, w.token_sha256.strip().lower()):
             match = name
     if match is None:
         raise HTTPException(401, "unknown token")
+    allowed = listener_writers()
+    if allowed and match not in allowed:
+        raise HTTPException(403, "this token isn't accepted on this port")
     return match
 
 
@@ -196,7 +231,17 @@ CardId = PathParam(pattern=NAME_PATTERN)
 
 # -------------------------------------------------------------- write API ---
 
-api_app = FastAPI(title="home-board API", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def _check_config_at_startup(app: FastAPI):
+    """Load the config before serving, so a bad one stops the container with
+    its error in `docker compose logs` instead of failing every request."""
+    config()
+    yield
+
+
+api_app = FastAPI(
+    title="home-board API", docs_url=None, redoc_url=None, lifespan=_check_config_at_startup
+)
 
 
 @api_app.get("/healthz")
@@ -275,7 +320,13 @@ def clear_my_cards(board: str = BoardName, writer: str = Depends(current_writer)
 
 # ------------------------------------------------------------ display app ---
 
-display_app = FastAPI(title="home-board display", docs_url=None, redoc_url=None, openapi_url=None)
+display_app = FastAPI(
+    title="home-board display",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=_check_config_at_startup,
+)
 
 
 @display_app.get("/", response_class=HTMLResponse)

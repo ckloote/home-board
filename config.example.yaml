@@ -1,8 +1,9 @@
 # Copy to config/config.yaml and fill in the hashes.
 # Only SHA-256 hashes of tokens live here, never the tokens themselves.
-# Make a token and its hash:
+# Make a token and its hash (the hash is the 64 hex characters, nothing else):
 #   T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-#   printf %s "$T" | sha256sum
+#   printf %s "$T" | sha256sum | cut -d' ' -f1
+# List only the writers you use; the service won't start with a placeholder.
 
 boards:
   - kitchen
