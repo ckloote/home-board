@@ -101,3 +101,43 @@ def test_rate_limit(clients):
     codes = [api.put("/api/boards/desk/cards/r", headers=auth("muse"), json={"title": "x"}).status_code
              for _ in range(app.WRITES_PER_MINUTE + 1)]
     assert codes[-1] == 429 and set(codes[:-1]) == {200}
+
+
+def test_muse_only_listener_refuses_other_tokens(clients, monkeypatch):
+    app, api, _ = clients
+    monkeypatch.setenv("BOARD_API_WRITERS", "muse")
+    assert api.get("/api/boards", headers=auth("muse")).status_code == 200
+    r = api.put("/api/boards/desk/cards/x", headers=auth("sleeper"), json={"title": "x"})
+    assert r.status_code == 403
+    assert api.get("/api/boards", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def _config_error(tmp_path, monkeypatch, hash_value, writers_env=None):
+    import app
+    cfg = tmp_path / "bad.yaml"
+    cfg.write_text(f'boards: [kitchen]\nwriters:\n  muse: {{token_sha256: "{hash_value}", boards: [kitchen]}}\n')
+    if writers_env:
+        monkeypatch.setenv("BOARD_API_WRITERS", writers_env)
+    with pytest.raises(ValueError) as exc:
+        app.load_config(cfg)
+    return str(exc.value)
+
+
+def test_config_errors_say_what_is_wrong(tmp_path, monkeypatch):
+    good = hashlib.sha256(b"t").hexdigest()
+    assert "stdin marker" in _config_error(tmp_path, monkeypatch, good + "  -")
+    assert "64 hex characters" in _config_error(tmp_path, monkeypatch, "replace-with-64-hex-chars")
+    assert "64 hex characters" in _config_error(tmp_path, monkeypatch, "z" * 64)
+    assert "not in the config" in _config_error(tmp_path, monkeypatch, good, writers_env="sleeper")
+
+
+def test_bad_config_stops_startup(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("boards: [kitchen]\nwriters:\n  muse: {token_sha256: placeholder, boards: [kitchen]}\n")
+    monkeypatch.setenv("BOARD_CONFIG", str(cfg))
+    monkeypatch.setenv("BOARD_DATA", str(tmp_path / "data"))
+    import app
+    importlib.reload(app)
+    with pytest.raises(ValueError):
+        with TestClient(app.api_app):
+            pass

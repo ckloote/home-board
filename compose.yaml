@@ -1,6 +1,8 @@
-# Two services from one image, sharing ./data.
-#   display: plain HTTP for the tablets, no auth, LAN only
-#   api:     TLS write API; the only port Home Link's VLAN may reach
+# Three services from one image, sharing ./data.
+#   display:  plain HTTP for the tablets, no auth, LAN only
+#   api:      TLS write API for the tools on this Pi (sleeper, clv)
+#   api-muse: plain-HTTP write API that accepts only the muse token; the only
+#             port Home Link's VLAN may reach
 services:
   display:
     build: .
@@ -24,6 +26,22 @@ services:
       - ./data:/data
       - ./config:/config:ro
       - ./certs:/certs:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  api-muse:
+    build: .
+    command: ["uvicorn", "app:api_app", "--host", "0.0.0.0", "--port", "8091"]
+    environment:
+      BOARD_API_WRITERS: muse
+    ports: ["8091:8091"]
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

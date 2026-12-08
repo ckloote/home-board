@@ -13,21 +13,21 @@ schedule on the kitchen board", "clear the desk board").
 
 ## Identify the Device
 
-- The board API is at `https://<PI_LAN_IP>:8443`, a self-hosted service on the home network.
-  It is not discoverable; use this address and do not scan the subnet for it.
+- The board API is at `http://<PI_LAN_IP>:8091`, a self-hosted service on the home network,
+  reached through Home Link. It is not discoverable; use this address and do not scan the
+  subnet for it. This port accepts only Muse's token.
 - `GET /healthz` returns `{"ok": true}` without auth.
 
 ## Prerequisites
 
 Read and follow the Home Link networking and safety rules in `~/docs/devices/home_link.md`.
 
-- TLS: the certificate is self-signed. Pin its public key, `sha256//<PIN_FROM_README>`, on every
-  request (for curl, `--pinnedpubkey` with `--insecure`). Never use `--insecure` without the pin.
-  Stop on a pin mismatch; do not re-pin automatically.
-- Auth: a bearer token CJ created for Muse. Keep it in user-only approved credential storage and
-  send it as an `Authorization: Bearer` header through a credential-aware client. Never paste it
-  into chat, put it in a URL or a command-line argument, or log it. If it is missing, ask CJ to set
-  it up rather than asking him to type it in chat.
+- Plain HTTP is deliberate: Muse's only route to the LAN is a TLS-intercepting proxy that can't
+  complete a connection to the Pi's self-signed TLS port. Don't try the TLS port (8443).
+- Auth: a bearer token CJ created for Muse. Keep it in a header file readable only by Muse's own
+  user (`Authorization: Bearer <token>` on one line, mode 600) and send it with `curl -H @<file>`.
+  Never paste it into chat, put it in a URL or a command-line argument, or log it. If it is
+  missing, ask CJ to set it up rather than asking him to type it in chat.
 
 ## Workflow
 

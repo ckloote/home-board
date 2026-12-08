@@ -4,16 +4,23 @@ A small display board for the old Fire tablets. Muse (through Home Link) and you
 the Pi post short text cards; the tablets show them full-screen.
 
 ```
-Home Link (agent VLAN) ──tcp/8443 TLS + token──▶ api      ┐
-Sleeper tool / CLV harness ──127.0.0.1:8443────▶ api      ├─ ./data/*.json
-Fire tablets (main LAN) ──http :8090, read-only──▶ display ┘
+Home Link (agent VLAN) ──http :8091, muse token only──▶ api-muse ┐
+Sleeper tool / CLV harness ──https 127.0.0.1:8443─────▶ api      ├─ ./data/*.json
+Fire tablets (main LAN) ──http :8090, read-only───────▶ display  ┘
 ```
 
-- Muse never gets a shell on the Pi. It can only reach the write API, and only post text cards.
+- Muse never gets a shell on the Pi. It can only reach its own write port, and only post text
+  cards.
+- Muse's port is plain HTTP on purpose. Muse's only route to your LAN is its sandbox's proxy,
+  which intercepts TLS and can't complete a connection to a self-signed service. That proxy sees
+  the traffic either way, so TLS on this hop would hide nothing from it. To keep the trade-off
+  small, port 8091 accepts only the `muse` token (`BOARD_API_WRITERS=muse`); the other tokens
+  only ever travel over TLS. The `muse` token can only post text cards, and rotating it takes a
+  minute.
 - Each writer (muse, sleeper, clv) has its own token and board list, and can only change its own
   cards.
 - The tablet page inserts everything as plain text, so nothing posted can run as script.
-- Two containers, read-only filesystems, no capabilities, 128 MB each. It won't get in the way of
+- Three containers, read-only filesystems, no capabilities, 128 MB each. It won't get in the way of
   the other software on the Pi.
 
 ## 1. Install on the Pi
@@ -36,7 +43,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 
   -addext "subjectAltName=IP:${PI_IP},IP:127.0.0.1,DNS:localhost"
 sudo chown 10001:10001 certs/key.pem && sudo chmod 600 certs/key.pem   # only the container user reads it
 
-# The public-key pin that goes in SKILL.md:
+# Its public-key pin, for any client on your LAN that wants to pin rather than trust the file
+# (Muse can't use it: its port is plain HTTP; see the top of this README):
 openssl x509 -in certs/cert.pem -pubkey -noout \
   | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
 ```
@@ -48,11 +56,12 @@ One per writer. Only the hash goes in `config/config.yaml`:
 ```sh
 T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
 echo "token (store it, shown once): $T"
-printf %s "$T" | sha256sum
+printf %s "$T" | sha256sum | cut -d' ' -f1   # just the 64 hex characters
 ```
 
-Repeat for `muse`, `sleeper` and `clv`. To rotate one, replace its hash and
-`docker compose restart`.
+Repeat for each writer you use, and list only those in the config. The service checks the
+config when it starts and refuses to run with a placeholder or a malformed hash; the reason is in
+`docker compose logs`. To rotate a token, replace its hash and `docker compose restart`.
 
 ### Start
 
@@ -77,7 +86,7 @@ Rules on the router, for the agent VLAN that holds Home Link:
 | From | To | Port | Action | Why |
 |---|---|---|---|---|
 | Home Link | router | udp/53, DHCP | allow | basics |
-| Home Link | Pi | tcp/8443 | allow | board API only (not 8090, 8080 or 22) |
+| Home Link | Pi | tcp/8091 | allow | Muse's write port only (not 8443, 8090, 8080 or 22) |
 | Home Link | Brother printer | tcp/631 | allow | IPP printing skill |
 | Home Link | Apple TV | udp/5353, tcp any | allow | pyatv: unicast discovery plus its service ports |
 | Home Link | any RFC1918 | any | deny | everything else on the LAN |
@@ -90,8 +99,8 @@ DHCP reservations).
 
 ## 3. Give Muse the skill
 
-1. Edit `SKILL.md`: put in the Pi's IP and the pin from step 1.
-2. Store the `muse` token wherever the Muse app keeps gadget credentials, not in chat.
+1. Edit `SKILL.md`: put in the Pi's IP. (No certificate pin: Muse's port is plain HTTP.)
+2. Get the `muse` token to Muse as a header file only its user can read, not through chat.
 3. Paste `SKILL.md` into a Muse chat, then try: "Put a card on the kitchen board that says the
    board is live, and have it expire in an hour."
 
@@ -140,7 +149,7 @@ Re-posting with the same `card_id` updates the card in place.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/healthz` | no auth |
+| GET | `/healthz` | no auth. API ports: `:8443` (TLS, all writers), `:8091` (HTTP, muse only) |
 | GET | `/api/boards` | boards this token may write |
 | GET | `/api/boards/{board}` | all active cards on the board |
 | PUT | `/api/boards/{board}/cards/{id}` | create or replace your card |

@@ -1,0 +1,9 @@
+# Runtime state and secrets live next to the code on the Pi; never commit them.
+data/
+config/
+certs/
+*.pem
+*.hdr
+
+__pycache__/
+.pytest_cache/
