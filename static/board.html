@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>home-board</title>
+<style>
+  :root {
+    --bg: #111418; --card: #1c2128; --text: #e8eaed; --muted: #8b949e;
+    --accent: #4c8dff; --urgent: #ff6b5b; --ok: #3fb950;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { padding: 2.5vh 3vw; display: flex; flex-direction: column; transition: opacity 1s; }
+  body.night { opacity: 0.35; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 2vh; }
+  #clock { font-size: 9vh; font-weight: 300; letter-spacing: -0.02em; }
+  #date { font-size: 3.2vh; color: var(--muted); }
+  #status { font-size: 2.2vh; color: var(--muted); text-align: right; }
+  #status .dot { display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: 50%;
+    background: var(--ok); margin-right: 0.6vh; vertical-align: middle; }
+  #status.offline .dot { background: var(--urgent); }
+  #cards { flex: 1; display: grid; gap: 2vh 2vw; align-content: start;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 42vw), 1fr)); }
+  .card { background: var(--card); border-radius: 1.6vh; padding: 2.2vh 2.4vw;
+    border-left: 0.8vh solid transparent; overflow: hidden; }
+  .card.p1 { border-left-color: var(--accent); }
+  .card.p2 { border-left-color: var(--urgent); }
+  .card h2 { margin: 0 0 1vh; font-size: 3.6vh; font-weight: 600; }
+  .card p { margin: 0 0 1vh; font-size: 2.8vh; line-height: 1.35; white-space: pre-wrap; }
+  .card ul { margin: 0; padding-left: 1.2em; font-size: 2.8vh; line-height: 1.4; }
+  .card .meta { margin-top: 1.2vh; font-size: 1.9vh; color: var(--muted); }
+  #empty { color: var(--muted); font-size: 3vh; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+  </div>
+  <div id="status"><span class="dot"></span><span id="status-text">connecting</span></div>
+</header>
+<main id="cards"></main>
+<div id="empty" hidden>Nothing on the board.</div>
+
+<script>
+// All card content is inserted with textContent, never innerHTML, so nothing a
+// writer posts (including text an agent was tricked into posting) can run here.
+(function () {
+  var REFRESH_MS = 30000;
+  var NIGHT_START = 22, NIGHT_END = 6;   // dim the screen overnight
+  var path = location.pathname.replace(/\/+$/, "");
+  var dataUrl = path + "/data.json";
+  var lastOk = null;
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function ago(iso) {
+    var mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return mins + " min ago";
+    var hrs = Math.round(mins / 60);
+    if (hrs < 24) return hrs + " hr ago";
+    return Math.round(hrs / 24) + " d ago";
+  }
+
+  function render(data) {
+    var root = document.getElementById("cards");
+    root.textContent = "";
+    data.cards.forEach(function (c) {
+      var card = el("section", "card p" + c.priority);
+      card.appendChild(el("h2", null, c.title));
+      if (c.body) card.appendChild(el("p", null, c.body));
+      if (c.items && c.items.length) {
+        var ul = el("ul");
+        c.items.forEach(function (i) { ul.appendChild(el("li", null, i)); });
+        card.appendChild(ul);
+      }
+      card.appendChild(el("div", "meta", c.source + " · " + ago(c.updated_at)));
+      root.appendChild(card);
+    });
+    document.getElementById("empty").hidden = data.cards.length > 0;
+  }
+
+  function setStatus(ok) {
+    var s = document.getElementById("status");
+    if (ok) lastOk = Date.now();
+    s.className = ok ? "" : "offline";
+    document.getElementById("status-text").textContent = ok
+      ? "updated " + new Date(lastOk).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})
+      : (lastOk ? "offline since " + new Date(lastOk).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "offline");
+  }
+
+  function refresh() {
+    fetch(dataUrl, {cache: "no-store"})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { render(d); setStatus(true); })
+      .catch(function () { setStatus(false); });
+  }
+
+  function tick() {
+    var now = new Date();
+    document.getElementById("clock").textContent =
+      now.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+    document.getElementById("date").textContent =
+      now.toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
+    var h = now.getHours();
+    document.body.classList.toggle("night", h >= NIGHT_START || h < NIGHT_END);
+  }
+
+  tick(); refresh();
+  setInterval(tick, 10000);
+  setInterval(refresh, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

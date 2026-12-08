@@ -1,0 +1,153 @@
+# home-board
+
+A small display board for the old Fire tablets. Muse (through Home Link) and your own tools on
+the Pi post short text cards; the tablets show them full-screen.
+
+```
+Home Link (agent VLAN) ──tcp/8443 TLS + token──▶ api      ┐
+Sleeper tool / CLV harness ──127.0.0.1:8443────▶ api      ├─ ./data/*.json
+Fire tablets (main LAN) ──http :8090, read-only──▶ display ┘
+```
+
+- Muse never gets a shell on the Pi. It can only reach the write API, and only post text cards.
+- Each writer (muse, sleeper, clv) has its own token and board list, and can only change its own
+  cards.
+- The tablet page inserts everything as plain text, so nothing posted can run as script.
+- Two containers, read-only filesystems, no capabilities, 128 MB each. It won't get in the way of
+  the other software on the Pi.
+
+## 1. Install on the Pi
+
+```sh
+mkdir -p ~/home-board && cd ~/home-board      # copy these files here
+mkdir -p data config certs
+sudo chown 10001:10001 data                   # the container runs as uid 10001
+cp config.example.yaml config/config.yaml
+```
+
+### Certificate (for the API port)
+
+Use the Pi's LAN IP (give it a DHCP reservation first):
+
+```sh
+PI_IP=192.168.1.50
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+  -keyout certs/key.pem -out certs/cert.pem -subj "/CN=home-board" \
+  -addext "subjectAltName=IP:${PI_IP},IP:127.0.0.1,DNS:localhost"
+sudo chown 10001:10001 certs/key.pem && sudo chmod 600 certs/key.pem   # only the container user reads it
+
+# The public-key pin that goes in SKILL.md:
+openssl x509 -in certs/cert.pem -pubkey -noout \
+  | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
+```
+
+### Tokens
+
+One per writer. Only the hash goes in `config/config.yaml`:
+
+```sh
+T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+echo "token (store it, shown once): $T"
+printf %s "$T" | sha256sum
+```
+
+Repeat for `muse`, `sleeper` and `clv`. To rotate one, replace its hash and
+`docker compose restart`.
+
+### Start
+
+```sh
+docker compose up -d --build
+curl -s http://localhost:8090/b/kitchen/data.json
+```
+
+Smoke test a write (token in a header file, not on the command line):
+
+```sh
+printf 'Authorization: Bearer %s\n' "$T" > ~/.home-board.hdr && chmod 600 ~/.home-board.hdr
+curl -s --cacert certs/cert.pem -H @$HOME/.home-board.hdr -H 'Content-Type: application/json' \
+  -X PUT https://127.0.0.1:8443/api/boards/kitchen/cards/hello \
+  -d '{"title":"Hello","body":"Board is working","ttl_minutes":30}'
+```
+
+## 2. Firewall
+
+Rules on the router, for the agent VLAN that holds Home Link:
+
+| From | To | Port | Action | Why |
+|---|---|---|---|---|
+| Home Link | router | udp/53, DHCP | allow | basics |
+| Home Link | Pi | tcp/8443 | allow | board API only (not 8090, 8080 or 22) |
+| Home Link | Brother printer | tcp/631 | allow | IPP printing skill |
+| Home Link | Apple TV | udp/5353, tcp any | allow | pyatv: unicast discovery plus its service ports |
+| Home Link | any RFC1918 | any | deny | everything else on the LAN |
+| Home Link | internet | any | allow | needed for its own session to Meta |
+| any LAN | agent VLAN | any | deny | nothing initiates into it |
+
+Docker-published ports bypass `ufw` on the Pi, so these rules have to be on the router, not the
+host. Because discovery doesn't cross VLANs, tell Muse the printer's and Apple TV's IPs (give them
+DHCP reservations).
+
+## 3. Give Muse the skill
+
+1. Edit `SKILL.md`: put in the Pi's IP and the pin from step 1.
+2. Store the `muse` token wherever the Muse app keeps gadget credentials, not in chat.
+3. Paste `SKILL.md` into a Muse chat, then try: "Put a card on the kitchen board that says the
+   board is live, and have it expire in an hour."
+
+## 4. Set up a Fire tablet
+
+1. In the Amazon Kids parent dashboard, remove the tablet from the child's profile, then factory
+   reset it and set it up with an adult Amazon account.
+2. Turn off as much as you can: notifications, Alexa on the tablet, lock-screen ads (paid opt-out).
+3. Open `http://<PI_IP>:8090/b/kitchen` in a full-screen browser. Silk's full-screen mode works;
+   a kiosk browser that keeps the screen on and relaunches after reboot is nicer.
+4. The page dims from 10 pm to 6 am (edit `NIGHT_START`/`NIGHT_END` in `static/board.html`).
+5. Lithium batteries kept at 100% around the clock can swell. Put the charger on a timer plug, or
+   check the tablet's back for bulging every few months.
+
+## 5. Posting from your own tools
+
+The Sleeper tool and CLV harness run on the same Pi, so they post over localhost.
+
+**sleeper-lineup** has this built in from 0.4.0: set `LOCKIN_BOARD_URL`,
+`LOCKIN_BOARD_TOKEN` and `LOCKIN_BOARD_CA` in its `.env` and run
+`lockin digest --board` (its deployment guide, §6a). It posts one card,
+`sleeper.lockin-digest`, to the desk board each morning.
+
+For anything else, such as the CLV harness, the whole client is this:
+
+```python
+import os, requests
+
+BOARD = "https://127.0.0.1:8443/api/boards/desk/cards"
+HDRS = {"Authorization": f"Bearer {os.environ['HOME_BOARD_TOKEN']}"}
+CERT = os.path.expanduser("~/home-board/certs/cert.pem")
+
+def post_card(card_id, title, items=(), body="", priority=0, ttl_minutes=None):
+    r = requests.put(f"{BOARD}/{card_id}", headers=HDRS, verify=CERT, timeout=5,
+                     json={"title": title, "body": body, "items": list(items),
+                           "priority": priority, "ttl_minutes": ttl_minutes})
+    r.raise_for_status()
+
+post_card("clv-summary", "CLV · last 7 days",
+          body="Tracked bets: ...", items=["...", "..."], ttl_minutes=24 * 60)
+```
+
+Re-posting with the same `card_id` updates the card in place.
+
+## API reference
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/healthz` | no auth |
+| GET | `/api/boards` | boards this token may write |
+| GET | `/api/boards/{board}` | all active cards on the board |
+| PUT | `/api/boards/{board}/cards/{id}` | create or replace your card |
+| DELETE | `/api/boards/{board}/cards/{id}` | delete your card |
+| DELETE | `/api/boards/{board}/cards` | delete all your cards on the board |
+| GET | `:8090/b/{board}` | tablet page (display port) |
+| GET | `:8090/b/{board}/data.json` | what the tablet polls |
+
+Limits: title 80 chars, body 600, 12 items of 120 each, 12 cards per writer per board, TTL up to
+14 days, 30 writes per minute per writer.

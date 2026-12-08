@@ -1,0 +1,32 @@
+# Two services from one image, sharing ./data.
+#   display: plain HTTP for the tablets, no auth, LAN only
+#   api:     TLS write API; the only port Home Link's VLAN may reach
+services:
+  display:
+    build: .
+    command: ["uvicorn", "app:display_app", "--host", "0.0.0.0", "--port", "8090"]
+    ports: ["8090:8090"]
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  api:
+    build: .
+    command: ["uvicorn", "app:api_app", "--host", "0.0.0.0", "--port", "8443",
+              "--ssl-keyfile", "/certs/key.pem", "--ssl-certfile", "/certs/cert.pem"]
+    ports: ["8443:8443"]
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped

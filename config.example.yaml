@@ -1,0 +1,20 @@
+# Copy to config/config.yaml and fill in the hashes.
+# Only SHA-256 hashes of tokens live here, never the tokens themselves.
+# Make a token and its hash:
+#   T=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+#   printf %s "$T" | sha256sum
+
+boards:
+  - kitchen
+  - desk
+
+writers:
+  muse:
+    token_sha256: "replace-with-64-hex-chars"
+    boards: [kitchen, desk]
+  sleeper:
+    token_sha256: "replace-with-64-hex-chars"
+    boards: [desk]
+  clv:
+    token_sha256: "replace-with-64-hex-chars"
+    boards: [desk]

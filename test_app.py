@@ -1,0 +1,103 @@
+import hashlib
+import importlib
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+TOKENS = {"muse": "muse-token", "sleeper": "sleeper-token"}
+
+
+@pytest.fixture()
+def clients(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        "boards: [kitchen, desk]\n"
+        "writers:\n"
+        f"  muse: {{token_sha256: {hashlib.sha256(b'muse-token').hexdigest()}, boards: [kitchen, desk]}}\n"
+        f"  sleeper: {{token_sha256: {hashlib.sha256(b'sleeper-token').hexdigest()}, boards: [desk]}}\n"
+    )
+    monkeypatch.setenv("BOARD_CONFIG", str(cfg))
+    monkeypatch.setenv("BOARD_DATA", str(tmp_path / "data"))
+    import app
+    importlib.reload(app)
+    return app, TestClient(app.api_app), TestClient(app.display_app)
+
+
+def auth(w):
+    return {"Authorization": f"Bearer {TOKENS[w]}"}
+
+
+def test_requires_token(clients):
+    _, api, _ = clients
+    assert api.get("/api/boards").status_code == 401
+    assert api.get("/api/boards", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_board_scope(clients):
+    _, api, _ = clients
+    r = api.put("/api/boards/kitchen/cards/x", headers=auth("sleeper"), json={"title": "hi"})
+    assert r.status_code == 403
+    assert api.get("/api/boards/garage", headers=auth("muse")).status_code == 404
+
+
+def test_write_read_display(clients):
+    _, api, disp = clients
+    r = api.put("/api/boards/desk/cards/lineup", headers=auth("sleeper"),
+                json={"title": "Lineup", "items": ["A", "B"], "priority": 1})
+    assert r.status_code == 200
+    data = disp.get("/b/desk/data.json").json()
+    assert [c["id"] for c in data["cards"]] == ["sleeper.lineup"]
+    assert data["cards"][0]["source"] == "sleeper"
+    assert disp.get("/b/desk").status_code == 200
+    assert disp.get("/b/nope/data.json").status_code == 404
+
+
+def test_ownership(clients):
+    _, api, _ = clients
+    api.put("/api/boards/desk/cards/lineup", headers=auth("sleeper"), json={"title": "Lineup"})
+    # Muse can read it, but its delete of the same id targets its own namespace
+    cards = api.get("/api/boards/desk", headers=auth("muse")).json()["cards"]
+    assert len(cards) == 1
+    assert api.delete("/api/boards/desk/cards/lineup", headers=auth("muse")).status_code == 404
+    api.put("/api/boards/desk/cards/lineup", headers=auth("muse"), json={"title": "Muse"})
+    cards = api.get("/api/boards/desk", headers=auth("muse")).json()["cards"]
+    assert sorted(c["id"] for c in cards) == ["muse.lineup", "sleeper.lineup"]
+    assert api.delete("/api/boards/desk/cards", headers=auth("muse")).json()["removed"] == 1
+
+
+def test_expiry(clients):
+    app, api, disp = clients
+    api.put("/api/boards/kitchen/cards/soon", headers=auth("muse"),
+            json={"title": "soon", "ttl_minutes": 5})
+    real_now = app._now
+    app._now = lambda: real_now() + timedelta(minutes=10)
+    try:
+        assert disp.get("/b/kitchen/data.json").json()["cards"] == []
+    finally:
+        app._now = real_now
+
+
+def test_validation_and_limits(clients):
+    app, api, _ = clients
+    assert api.put("/api/boards/kitchen/cards/Bad!Id", headers=auth("muse"),
+                   json={"title": "x"}).status_code == 422
+    assert api.put("/api/boards/kitchen/cards/x", headers=auth("muse"),
+                   json={"title": "x" * 81}).status_code == 422
+    assert api.put("/api/boards/kitchen/cards/x", headers=auth("muse"),
+                   json={"title": "x", "items": ["y" * 121]}).status_code == 422
+    for i in range(app.MAX_CARDS_PER_WRITER):
+        assert api.put(f"/api/boards/kitchen/cards/c{i}", headers=auth("muse"),
+                       json={"title": "x"}).status_code == 200
+    assert api.put("/api/boards/kitchen/cards/one-more", headers=auth("muse"),
+                   json={"title": "x"}).status_code == 409
+    # updating an existing card still works at the limit
+    assert api.put("/api/boards/kitchen/cards/c0", headers=auth("muse"),
+                   json={"title": "y"}).status_code == 200
+
+
+def test_rate_limit(clients):
+    app, api, _ = clients
+    codes = [api.put("/api/boards/desk/cards/r", headers=auth("muse"), json={"title": "x"}).status_code
+             for _ in range(app.WRITES_PER_MINUTE + 1)]
+    assert codes[-1] == 429 and set(codes[:-1]) == {200}
