@@ -1,0 +1,66 @@
+# Hardware for the Seeed reTerminal E1001 (7.5" black-and-white e-ink, ESP32-S3),
+# shared by the plugged-in and battery configs. Pins are Seeed's documented ones
+# (wiki.seeedstudio.com/reterminal_e10xx_with_esphome).
+#
+# The panel downloads the board as a picture from home-board's display port and
+# draws it. Nothing else on the panel knows about cards or layout: change the
+# design in home-board's eink.py, not here.
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid          # 2.4GHz only: the panel can't join 5GHz
+  password: !secret wifi_password
+  ap:                              # if it can't join, it opens its own hotspot to fix Wi-Fi
+    ssid: "home-board-panel"
+    password: !secret fallback_password
+
+captive_portal:
+
+spi:
+  clk_pin: GPIO7
+  mosi_pin: GPIO9
+
+http_request:
+  verify_ssl: false
+  timeout: 20s
+  watchdog_timeout: 25s
+
+image:
+  - platform: online_image
+    id: board_image
+    # invert=true: this firmware draws a greyscale image's light pixels as ink,
+    # so home-board sends the picture inverted. If the panel shows white text
+    # on black, drop "?invert=true".
+    url: http://${board_host}:8090/b/${board}/eink.png?invert=true
+    format: PNG
+    type: GRAYSCALE
+    buffer_size: 65536
+    update_interval: never         # the top-level config decides when to fetch
+    # on_download_finished (draw the new picture) is in each top-level config,
+    # since the battery one also goes back to sleep afterwards.
+
+display:
+  - platform: waveshare_epaper
+    id: epaper
+    model: 7.50inv2                # Seeed suggests 7.50inv2alt if drawing looks wrong
+    cs_pin: GPIO10
+    dc_pin: GPIO11
+    reset_pin:
+      number: GPIO12
+      inverted: false
+    busy_pin:
+      number: GPIO13
+      inverted: true
+    update_interval: never         # redrawn only when a new picture arrives
+    lambda: |-
+      it.image(0, 0, id(board_image));

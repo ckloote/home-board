@@ -1,0 +1,55 @@
+# Plugged in over USB-C: stays awake, fetches the board every 10 minutes.
+# Buttons: green = refresh now, left white = kitchen board, right white = desk board.
+
+substitutions:
+  name: desk-panel
+  board_host: 192.168.1.75         # the Pi running home-board
+  board: desk                      # board shown at start-up
+
+esphome:
+  name: ${name}
+
+packages:
+  hardware: !include reterminal-e1001-common.yaml
+
+ota:
+  - platform: esphome
+    password: !secret ota_password  # later updates over Wi-Fi, no USB needed
+
+wifi:
+  on_connect:
+    - component.update: board_image
+
+image:
+  - id: !extend board_image
+    on_download_finished:
+      - component.update: epaper
+
+interval:
+  - interval: 10min                # e-ink wears with every refresh; don't go much lower
+    then:
+      - component.update: board_image
+
+binary_sensor:
+  - platform: gpio
+    name: Refresh
+    # GPIO3 is a strapping pin; Seeed wires the green button to it, so the warning is expected.
+    pin: { number: GPIO3, mode: INPUT_PULLUP, inverted: true, ignore_strapping_warning: true }
+    on_press:
+      - component.update: board_image
+  - platform: gpio
+    name: Kitchen board
+    pin: { number: GPIO5, mode: INPUT_PULLUP, inverted: true }
+    on_press:
+      - online_image.set_url:
+          id: board_image
+          url: http://${board_host}:8090/b/kitchen/eink.png?invert=true
+      - component.update: board_image
+  - platform: gpio
+    name: Desk board
+    pin: { number: GPIO4, mode: INPUT_PULLUP, inverted: true }
+    on_press:
+      - online_image.set_url:
+          id: board_image
+          url: http://${board_host}:8090/b/desk/eink.png?invert=true
+      - component.update: board_image
