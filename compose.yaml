@@ -1,5 +1,5 @@
 # Three services from one image, sharing ./data.
-#   display:  plain HTTP for the tablets, no auth, LAN only
+#   display:  plain HTTP for the tablets and e-ink panels, no auth, LAN only
 #   api:      TLS write API for the tools on this Pi (sleeper, clv)
 #   api-muse: plain-HTTP write API that accepts only the muse token; the only
 #             port Home Link's VLAN may reach
@@ -7,6 +7,8 @@ services:
   display:
     build: .
     command: ["uvicorn", "app:display_app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      BOARD_TZ: America/Indiana/Indianapolis  # times drawn on the e-ink picture
     ports: ["8090:8090"]
     volumes:
       - ./data:/data

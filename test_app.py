@@ -141,3 +141,45 @@ def test_bad_config_stops_startup(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         with TestClient(app.api_app):
             pass
+
+
+def test_eink_png(clients):
+    import io
+
+    from PIL import Image
+
+    _, api, disp = clients
+    api.put("/api/boards/desk/cards/a", headers=auth("sleeper"),
+            json={"title": "Lineup", "items": ["A", "B"], "priority": 2})
+    r = disp.get("/b/desk/eink.png")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+    assert r.headers["cache-control"] == "no-store"
+    img = Image.open(io.BytesIO(r.content))
+    assert img.size == (800, 480)
+    assert set(img.getextrema()) <= {0, 255}  # black and white only
+    assert len(r.content) < 65536  # fits the panel's download buffer in one go
+    inverted = Image.open(io.BytesIO(disp.get("/b/desk/eink.png?invert=true").content))
+    assert inverted.getpixel((5, 5)) == 0 and img.getpixel((5, 5)) == 255
+    assert disp.get("/b/nope/eink.png").status_code == 404
+
+
+def test_eink_empty_and_crowded_boards_render():
+    from datetime import datetime, timezone
+
+    import eink
+
+    now = datetime(2026, 12, 18, 22, 0, tzinfo=timezone.utc)
+    assert eink.render("kitchen", [], now).startswith(b"\x89PNG")
+    many = [{"title": "T" * 120, "body": "word " * 200 + "x" * 300, "items": ["y" * 120] * 12,
+             "priority": i % 3, "source": "muse", "updated_at": now.isoformat()}
+            for i in range(12)]
+    assert eink.render("desk", many, now).startswith(b"\x89PNG")
+
+
+def test_wrap_breaks_words_longer_than_a_line():
+    import eink
+
+    font = eink._font(17)
+    lines = eink._wrap("a " + "z" * 200, font, 200)
+    assert all(eink._width(line, font) <= 200 for line in lines)

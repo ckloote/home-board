@@ -7,3 +7,7 @@ certs/
 
 __pycache__/
 .pytest_cache/
+
+# ESPHome: Wi-Fi and OTA secrets, and its build directory
+esphome/secrets.yaml
+esphome/.esphome/
