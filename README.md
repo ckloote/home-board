@@ -184,6 +184,85 @@ clock, refreshes every 30 seconds, and shows a red dot with the time of the last
 good update if it loses the Pi. Handy for checking what a panel will show, or for
 leaving up on a spare screen.
 
+### On a TV, with a Pi Zero 2 W
+
+A Pi Zero 2 W behind the TV, on a spare HDMI input, shows the web page full-screen. Hardware:
+the Pi Zero 2 W, a mini-HDMI to HDMI cable, an 8–16 GB microSD card, and power. The TV's USB
+port is often enough; if the Pi reboots or shows a lightning-bolt icon, use a 5V/2.5A supply.
+Skip the original Pi Zero / Zero W: current browsers don't support its older chip well.
+
+It runs `cog`, a single-purpose WebKit browser made for small devices, drawing straight to the
+screen with no desktop. Full Chromium also works but is tight on 512 MB.
+
+1. **Flash the card.** In Raspberry Pi Imager choose *Raspberry Pi OS Lite (64-bit)*. In its
+   settings set a hostname (`board-tv`), your 2.4 GHz Wi-Fi, a user, and turn on SSH.
+2. **Install the browser** (over SSH):
+
+   ```sh
+   sudo apt update && sudo apt full-upgrade -y
+   sudo apt install -y cog
+   sudo useradd --system --create-home --groups video,render,input kiosk
+   ```
+
+3. **Start it at boot.** Put this in `/etc/systemd/system/board-kiosk.service`, with your
+   board Pi's address and the board you want:
+
+   ```ini
+   [Unit]
+   Description=home-board kiosk
+   Wants=network-online.target
+   After=network-online.target
+
+   [Service]
+   User=kiosk
+   ExecStart=/usr/bin/cog --platform=drm http://192.168.1.75:8090/b/kitchen
+   Restart=always
+   RestartSec=10
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now board-kiosk
+   ```
+
+   If the screen stays on the console, `journalctl -u board-kiosk` says why. If `cog` won't
+   start on your OS release, run Chromium instead: install `chromium` and `cage`, and change
+   `ExecStart` to `/usr/bin/cage -- chromium --kiosk --noerrdialogs --disable-infobars <URL>`.
+
+4. **Protect the card (optional, recommended).** A TV's USB port cuts power whenever the TV
+   turns off, which can corrupt a card being written to. Once everything works, turn on
+   `sudo raspi-config` → *Performance Options* → *Overlay File System*. The card becomes
+   read-only and every boot starts clean. Turn it off again before changing anything.
+
+The Pi Zero needs to reach the board Pi on tcp/8090, like the e-ink panels. If the page
+doesn't load (red dot, "offline"), check that first.
+
+**Turning the TV on and off (optional).** Over HDMI-CEC, the Pi can turn the TV on, switch it
+to the Pi's input, and put it on standby. Install `v4l-utils`, then:
+
+```sh
+cec-ctl -d0 --playback                 # once per boot: announce the Pi as a playback device
+cec-ctl -d0 --to 0 --image-view-on     # turn the TV on and switch to the Pi
+cec-ctl -d0 --to 0 --standby           # TV to standby
+```
+
+To have the board on in the morning and off at night, add them to the kiosk user's crontab
+(`sudo crontab -u kiosk -e`):
+
+```
+@reboot   sleep 30 && cec-ctl -d0 --playback
+30 6 * * * cec-ctl -d0 --to 0 --image-view-on
+0 22 * * * cec-ctl -d0 --to 0 --standby
+```
+
+
+This needs the Pi on its own power supply: if it's powered from the TV's USB port, it's off
+whenever the TV is, so it can't turn the TV back on. Not every TV honours every CEC command; check the TV's settings for CEC (often under a brand
+name like Anynet+, Bravia Sync or SimpLink) and turn it on.
+
 ## API reference
 
 | Method | Path | Notes |
