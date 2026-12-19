@@ -145,6 +145,48 @@ post_card("clv-summary", "CLV · last 7 days",
 
 Re-posting with the same `card_id` updates the card in place.
 
+## 6. E-ink panel (reTerminal E1001)
+
+The panel can't run a browser, so the display port also serves each board as an
+800×480 black-and-white picture: `http://<PI_IP>:8090/b/<board>/eink.png`. The
+panel downloads it, draws it and, on battery, goes back to sleep. The layout lives
+in `eink.py`, so design changes never mean reflashing the panel. The footer says
+when the picture was drawn, which also shows when the panel has stopped updating.
+
+Firmware is ESPHome, configured in `esphome/`:
+
+| File | Use |
+|---|---|
+| `desk-panel.yaml` | Plugged in over USB-C. Refreshes every 10 minutes. Green button: refresh now. Left white: kitchen board. Right white: desk board. Later updates go over Wi-Fi. |
+| `desk-panel-battery.yaml` | On battery. Wakes hourly, draws, sleeps. Green button wakes it for a refresh. Shows one board. |
+| `reterminal-e1001-common.yaml` | The hardware, shared by both. |
+
+### Flash it (once, over USB, from a laptop)
+
+```sh
+pip install esphome                    # or: pipx install esphome
+cd esphome
+cp secrets.example.yaml secrets.yaml   # 2.4GHz Wi-Fi name and password, and two passwords of your choosing
+# edit board_host in desk-panel.yaml if the Pi isn't at 192.168.1.75
+esphome run desk-panel.yaml            # compiles (several minutes the first time), then asks which port
+```
+
+Connect the panel with a USB-C cable that carries data, and pick its serial port
+when asked. If it doesn't show up, it may be asleep: press the green button to
+wake it, or slide its power switch off and on, then run the command again. After the
+first flash, `esphome run desk-panel.yaml` updates it over Wi-Fi (plugged-in
+version only; the battery version is asleep).
+
+The panel needs to reach the Pi on tcp/8090. If it's on a different network or
+VLAN from the Pi, open that port for it.
+
+**If it shows white text on black,** remove `?invert=true` from the URLs in the
+configs and flash again. **If drawing looks garbled,** Seeed suggests changing the
+display model from `7.50inv2` to `7.50inv2alt`.
+
+E-ink wears a little with every full refresh, so keep refreshes to every few
+minutes at most.
+
 ## API reference
 
 | Method | Path | Notes |
@@ -157,6 +199,7 @@ Re-posting with the same `card_id` updates the card in place.
 | DELETE | `/api/boards/{board}/cards` | delete all your cards on the board |
 | GET | `:8090/b/{board}` | tablet page (display port) |
 | GET | `:8090/b/{board}/data.json` | what the tablet polls |
+| GET | `:8090/b/{board}/eink.png` | the board as an 800×480 e-ink picture; `?invert=true` swaps black and white |
 
 Limits: title 80 chars, body 600, 12 items of 120 each, 12 cards per writer per board, TTL up to
 14 days, 30 writes per minute per writer.

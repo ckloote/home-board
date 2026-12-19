@@ -1,0 +1,42 @@
+# On battery: wakes every hour, fetches the board, draws it, and sleeps again.
+# The picture stays on screen while it sleeps. Press the green button to wake it
+# for an immediate refresh. Shows one board (set below); the white buttons do
+# nothing in this mode. "Updated" at the bottom of the picture says how old it is.
+#
+# Seeed rates the battery at about 3 months with a 6-hour interval; hourly
+# refreshes will drain it noticeably faster.
+
+substitutions:
+  name: desk-panel
+  board_host: 192.168.1.75         # the Pi running home-board
+  board: desk
+
+esphome:
+  name: ${name}
+
+packages:
+  hardware: !include reterminal-e1001-common.yaml
+
+deep_sleep:
+  id: sleeper
+  run_duration: 90s                # safety net: sleep anyway if Wi-Fi or the Pi doesn't answer
+  sleep_duration: 60min
+  wakeup_pin:
+    number: GPIO3                  # green button
+    inverted: true
+    ignore_strapping_warning: true # Seeed wires the button to this strapping pin
+    mode: INPUT_PULLUP
+  wakeup_pin_mode: INVERT_WAKEUP
+
+wifi:
+  on_connect:
+    - component.update: board_image
+
+image:
+  - id: !extend board_image
+    on_download_finished:
+      - component.update: epaper
+      - delay: 6s                  # let the e-ink finish its refresh before sleeping
+      - deep_sleep.enter: sleeper
+    on_error:
+      - deep_sleep.enter: sleeper  # keep the old picture; try again next wake

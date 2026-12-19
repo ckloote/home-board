@@ -2,7 +2,8 @@
 
 Two apps share one data directory:
 
-  display_app  - read-only, no auth, plain HTTP on the LAN (tablets read it)
+  display_app  - read-only, no auth, plain HTTP on the LAN: the tablet page, and
+                 an 800x480 picture of each board for e-ink panels (eink.py)
   api_app      - authenticated write API, run twice:
                    over TLS on 8443 for the tools on the Pi itself, and
                    over plain HTTP on 8091 for Muse, accepting only the muse
@@ -38,9 +39,11 @@ from pathlib import Path
 from typing import Optional
 
 import yaml
+
+import eink
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 DATA_DIR = Path(os.environ.get("BOARD_DATA", "/data"))
@@ -357,3 +360,16 @@ def board_data(board: str = BoardName) -> dict:
             for c in cards
         ],
     }
+
+
+@display_app.get("/b/{board}/eink.png")
+def board_eink(board: str = BoardName, invert: bool = False) -> Response:
+    """The board as an 800x480 black-and-white picture, for an e-ink panel
+    that can't run a browser (see eink.py). `?invert=true` swaps black and
+    white, for firmware that draws light pixels as ink."""
+    if board not in config().boards:
+        raise HTTPException(404, "no such board")
+    _purge_expired(board)
+    cards = [c.model_dump(mode="json") for c in _active_cards(board)]
+    png = eink.render(board, cards, _now(), invert=invert)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
