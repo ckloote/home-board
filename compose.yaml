@@ -1,5 +1,5 @@
 # Three services from one image, sharing ./data.
-#   display:  plain HTTP for the tablets and e-ink panels, no auth, LAN only
+#   display:  plain HTTP for the e-ink panels and browsers, no auth, LAN only
 #   api:      TLS write API for the tools on this Pi (sleeper, clv)
 #   api-muse: plain-HTTP write API that accepts only the muse token; the only
 #             port Home Link's VLAN may reach

@@ -1,12 +1,13 @@
 # home-board
 
-A small display board for the old Fire tablets. Muse (through Home Link) and your own tools on
-the Pi post short text cards; the tablets show them full-screen.
+A small display board for the house. Muse (through Home Link) and your own tools on the Pi post
+short text cards; e-ink panels show each board as a picture, and any browser can show it as a
+web page.
 
 ```
 Home Link (agent VLAN) ──http :8091, muse token only──▶ api-muse ┐
 Sleeper tool / CLV harness ──https 127.0.0.1:8443─────▶ api      ├─ ./data/*.json
-Fire tablets (main LAN) ──http :8090, read-only───────▶ display  ┘
+E-ink panels, browsers ──http :8090, read-only────────▶ display  ┘
 ```
 
 - Muse never gets a shell on the Pi. It can only reach its own write port, and only post text
@@ -19,7 +20,7 @@ Fire tablets (main LAN) ──http :8090, read-only───────▶ disp
   minute.
 - Each writer (muse, sleeper, clv) has its own token and board list, and can only change its own
   cards.
-- The tablet page inserts everything as plain text, so nothing posted can run as script.
+- The web page inserts everything as plain text, so nothing posted can run as script.
 - Three containers, read-only filesystems, no capabilities, 128 MB each. It won't get in the way of
   the other software on the Pi.
 
@@ -104,18 +105,7 @@ DHCP reservations).
 3. Paste `SKILL.md` into a Muse chat, then try: "Put a card on the kitchen board that says the
    board is live, and have it expire in an hour."
 
-## 4. Set up a Fire tablet
-
-1. In the Amazon Kids parent dashboard, remove the tablet from the child's profile, then factory
-   reset it and set it up with an adult Amazon account.
-2. Turn off as much as you can: notifications, Alexa on the tablet, lock-screen ads (paid opt-out).
-3. Open `http://<PI_IP>:8090/b/kitchen` in a full-screen browser. Silk's full-screen mode works;
-   a kiosk browser that keeps the screen on and relaunches after reboot is nicer.
-4. The page dims from 10 pm to 6 am (edit `NIGHT_START`/`NIGHT_END` in `static/board.html`).
-5. Lithium batteries kept at 100% around the clock can swell. Put the charger on a timer plug, or
-   check the tablet's back for bulging every few months.
-
-## 5. Posting from your own tools
+## 4. Posting from your own tools
 
 The Sleeper tool and CLV harness run on the same Pi, so they post over localhost.
 
@@ -145,7 +135,7 @@ post_card("clv-summary", "CLV · last 7 days",
 
 Re-posting with the same `card_id` updates the card in place.
 
-## 6. E-ink panel (reTerminal E1001)
+## 5. E-ink panel (reTerminal E1001)
 
 The panel can't run a browser, so the display port also serves each board as an
 800×480 black-and-white picture: `http://<PI_IP>:8090/b/<board>/eink.png`. The
@@ -187,6 +177,13 @@ display model from `7.50inv2` to `7.50inv2alt`.
 E-ink wears a little with every full refresh, so keep refreshes to every few
 minutes at most.
 
+## 6. Web page
+
+Any browser on the LAN can show a board: `http://<PI_IP>:8090/b/<board>`. It has a
+clock, refreshes every 30 seconds, and shows a red dot with the time of the last
+good update if it loses the Pi. Handy for checking what a panel will show, or for
+leaving up on a spare screen.
+
 ## API reference
 
 | Method | Path | Notes |
@@ -197,8 +194,8 @@ minutes at most.
 | PUT | `/api/boards/{board}/cards/{id}` | create or replace your card |
 | DELETE | `/api/boards/{board}/cards/{id}` | delete your card |
 | DELETE | `/api/boards/{board}/cards` | delete all your cards on the board |
-| GET | `:8090/b/{board}` | tablet page (display port) |
-| GET | `:8090/b/{board}/data.json` | what the tablet polls |
+| GET | `:8090/b/{board}` | web page (display port) |
+| GET | `:8090/b/{board}/data.json` | what the web page polls |
 | GET | `:8090/b/{board}/eink.png` | the board as an 800×480 e-ink picture; `?invert=true` swaps black and white |
 
 Limits: title 80 chars, body 600, 12 items of 120 each, 12 cards per writer per board, TTL up to

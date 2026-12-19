@@ -1,12 +1,12 @@
 ---
 name: gadget-home-board
 description: >-
-  Post, update and remove short text cards on CJ's home-board displays (wall tablets) through
+  Post, update and remove short text cards on CJ's home-board displays (e-ink panels) through
   Muse Home Link. Use when CJ asks to put something on the kitchen or desk board, update it, or
   clear it. Text cards only; no other access to the host.
 ---
 
-# Home Board: Tablet Display Cards
+# Home Board: Display Cards
 
 Use this skill when CJ asks to show, update or clear something on a home board ("put tomorrow's
 schedule on the kitchen board", "clear the desk board").
@@ -47,10 +47,31 @@ Read and follow the Home Link networking and safety rules in `~/docs/devices/hom
 4. To remove one card, `DELETE /api/boards/<board>/cards/<card_id>`; to remove all of Muse's cards
    on a board, `DELETE /api/boards/<board>/cards`.
 
+## Writing for the Panels
+
+The boards are shown on small black-and-white e-ink panels, and the limits above are far more than
+a panel can show. Each panel has two columns of about 42 characters by 15 lines, shared by every
+writer's cards. Text that doesn't fit is cut off with "…", and cards that don't fit at all are
+dropped, with "+N more on the board" in the footer.
+
+- **Title:** about 30 characters, so it fits on one line. Anything past two lines is cut.
+- **Length:** aim for 5 lines or fewer per card. Prefer a few short `items` to a long `body`.
+  About 4 cards of that size fit on a panel, or 6 of 2–3 lines.
+- **Times:** write absolute times ("pickup 3:15", "due Fri"), not relative ones ("in an hour").
+  The panel has no clock and may show the same picture for an hour.
+- **Share the space:** read the board first. Cards are shown highest priority first, then newest
+  first, so a new card can push someone else's card off the panel. If the board is already full,
+  tell CJ rather than squeezing more on.
+- **Priority:** 1 draws a heavy border, 2 draws the title white on black. Use them sparingly, or
+  nothing stands out.
+- **Clean up:** set `ttl_minutes` on anything time-bound, and update or delete Muse's old cards
+  instead of adding new ones next to them.
+
 ## Verify the Result
 
 - A successful write returns `{"ok": true, "card": {...}}`; re-read the board to confirm.
-- The tablets refresh every 30 seconds. Don't claim CJ has seen it.
+- The e-ink panels redraw every 10 minutes (hourly on battery), so a new card may take that
+  long to appear. Don't claim CJ has seen it.
 - On 429 (rate limit) wait a minute; on 409 (12-card limit) ask which old cards to remove.
 
 ## Limits

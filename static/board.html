@@ -12,8 +12,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  body { padding: 2.5vh 3vw; display: flex; flex-direction: column; transition: opacity 1s; }
-  body.night { opacity: 0.35; }
+  body { padding: 2.5vh 3vw; display: flex; flex-direction: column; }
   header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 2vh; }
   #clock { font-size: 9vh; font-weight: 300; letter-spacing: -0.02em; }
   #date { font-size: 3.2vh; color: var(--muted); }
@@ -50,7 +49,6 @@
 // writer posts (including text an agent was tricked into posting) can run here.
 (function () {
   var REFRESH_MS = 30000;
-  var NIGHT_START = 22, NIGHT_END = 6;   // dim the screen overnight
   var path = location.pathname.replace(/\/+$/, "");
   var dataUrl = path + "/data.json";
   var lastOk = null;
@@ -111,8 +109,6 @@
       now.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
     document.getElementById("date").textContent =
       now.toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"});
-    var h = now.getHours();
-    document.body.classList.toggle("night", h >= NIGHT_START || h < NIGHT_END);
   }
 
   tick(); refresh();

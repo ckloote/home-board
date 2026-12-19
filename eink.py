@@ -11,7 +11,7 @@ Choices made for e-ink:
 - No clock. The picture can sit on the panel for an hour or more, so a clock
   would be wrong most of the time. The footer says when the picture was drawn,
   which also shows at a glance when the panel has stopped updating.
-- Text only, as on the tablet page: whatever a writer posts is drawn as text.
+- Text only, as on the web page: whatever a writer posts is drawn as text.
 """
 
 from __future__ import annotations

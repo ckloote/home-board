@@ -2,7 +2,7 @@
 
 Two apps share one data directory:
 
-  display_app  - read-only, no auth, plain HTTP on the LAN: the tablet page, and
+  display_app  - read-only, no auth, plain HTTP on the LAN: the web page, and
                  an 800x480 picture of each board for e-ink panels (eink.py)
   api_app      - authenticated write API, run twice:
                    over TLS on 8443 for the tools on the Pi itself, and
