@@ -138,7 +138,7 @@ Re-posting with the same `card_id` updates the card in place.
 ## 5. E-ink panel (reTerminal E1001)
 
 The panel can't run a browser, so the display port also serves each board as an
-800×480 black-and-white picture: `http://<PI_IP>:8090/b/<board>/eink.png`. The
+800×480 black-and-white picture: `http://raspberrypi.local:8090/b/<board>/eink.png`. The
 panel downloads it, draws it and, on battery, goes back to sleep. The layout lives
 in `eink.py`, so design changes never mean reflashing the panel. The footer says
 when the picture was drawn, which also shows when the panel has stopped updating.
@@ -151,13 +151,18 @@ Firmware is ESPHome, configured in `esphome/`:
 | `desk-panel-battery.yaml` | On battery. Wakes hourly, draws, sleeps. Green button wakes it for a refresh. Shows one board. |
 | `reterminal-e1001-common.yaml` | The hardware, shared by both. |
 
+The examples reach the Pi as `raspberrypi.local`. If its hostname is different (run
+`hostname` on it), use `<hostname>.local`. `.local` names don't cross VLANs or subnets, so
+a device on another one needs the Pi's IP (with a DHCP reservation) or a name from your
+router's DNS.
+
 ### Flash it (once, over USB, from a laptop)
 
 ```sh
-pip install esphome                    # or: pipx install esphome
+uv tool install esphome                # or: pipx install esphome
 cd esphome
 cp secrets.example.yaml secrets.yaml   # 2.4GHz Wi-Fi name and password, and two passwords of your choosing
-# edit board_host in desk-panel.yaml if the Pi isn't at 192.168.1.75
+# edit board_host in desk-panel.yaml if the Pi isn't raspberrypi.local
 esphome run desk-panel.yaml            # compiles (several minutes the first time), then asks which port
 ```
 
@@ -179,7 +184,7 @@ minutes at most.
 
 ## 6. Web page
 
-Any browser on the LAN can show a board: `http://<PI_IP>:8090/b/<board>`. It has a
+Any browser on the LAN can show a board: `http://raspberrypi.local:8090/b/<board>`. It has a
 clock, refreshes every 30 seconds, and shows a red dot with the time of the last
 good update if it loses the Pi. Handy for checking what a panel will show, or for
 leaving up on a spare screen.
@@ -205,7 +210,7 @@ screen with no desktop. Full Chromium also works but is tight on 512 MB.
    ```
 
 3. **Start it at boot.** Put this in `/etc/systemd/system/board-kiosk.service`, with your
-   board Pi's address and the board you want:
+   board Pi's name and the board you want:
 
    ```ini
    [Unit]
@@ -215,7 +220,7 @@ screen with no desktop. Full Chromium also works but is tight on 512 MB.
 
    [Service]
    User=kiosk
-   ExecStart=/usr/bin/cog --platform=drm http://192.168.1.75:8090/b/kitchen
+   ExecStart=/usr/bin/cog --platform=drm http://raspberrypi.local:8090/b/kitchen
    Restart=always
    RestartSec=10
 

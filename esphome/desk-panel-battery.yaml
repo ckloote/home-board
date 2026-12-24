@@ -8,7 +8,7 @@
 
 substitutions:
   name: desk-panel
-  board_host: 192.168.1.75         # the Pi running home-board
+  board_host: raspberrypi.local    # the Pi running home-board (name or IP)
   board: desk
 
 esphome:
